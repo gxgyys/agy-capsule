@@ -208,12 +208,15 @@ class CapsuleController(QObject):
         launcher = str(pyw if pyw.is_file() else py_exe)
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
         try:
+            helper = (
+                "import subprocess, sys, time; "
+                "time.sleep(1.0); "
+                "subprocess.Popen([sys.argv[1], sys.argv[2]], cwd=sys.argv[3], "
+                "creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'DETACHED_PROCESS', 0), "
+                "close_fds=True)"
+            )
             subprocess.Popen(
-                [
-                    "cmd.exe",
-                    "/c",
-                    f'ping -n 2 127.0.0.1 >nul && start "" /D "{root}" "{launcher}" "{main_py}"',
-                ],
+                [launcher, "-c", helper, launcher, str(main_py), str(root)],
                 cwd=str(root),
                 creationflags=creationflags,
                 close_fds=True,

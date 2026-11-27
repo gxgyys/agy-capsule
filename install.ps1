@@ -87,9 +87,6 @@ try {
             "SessionStart" = @(
                 [ordered]@{ type = "command"; command = $trackCmd; timeout = 5 }
             )
-            "PreInvocation" = @(
-                [ordered]@{ type = "command"; command = $trackCmd; timeout = 5 }
-            )
         }
     }
     [IO.File]::WriteAllText(
@@ -119,7 +116,7 @@ try {
     }
 
     $approvalScript = Join-Path $RepoRoot "hooks\approval_hook.py"
-    $matcher = ".*command.*|.*shell.*|read_file|view_file|edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content"
+    $matcher = "*"
     $globalHooks["agy-capsule-approval"] = [ordered]@{
         "PreInvocation" = @(
             [ordered]@{ type = "command"; command = "`"$venvPy`" `"$approvalScript`" pre_inv"; timeout = 3 }

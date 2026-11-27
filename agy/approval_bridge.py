@@ -41,6 +41,7 @@ class ApprovalRequest:
     target: str       # Main white line, e.g. "custom_capsule_prototype.html"
     detail: str       # Full command / path shown when clicking ···
     conversation_id: str = ""
+    session_key: str = ""
 
 
 _SELF_PID = os.getpid()
@@ -301,12 +302,13 @@ class ApprovalBridgeServer(QObject):
                     req_id = str(data.get("id") or uuid.uuid4().hex[:12])
                     tool_name = str(data.get("toolName") or "").strip()
                     cid = str(data.get("conversationId") or "").strip()
+                    session_key = str(data.get("sessionKey") or tool_name).strip().lower()
                     timeout_sec = max(5.0, min(280.0, float(data.get("timeout") or 240.0)))
 
-                    # Fast-path if user already granted "Allow in Chat" for this tool in this conversation
-                    if cid and tool_name:
+                    # Fast-path if user already granted "Allow in Chat" for this tool/server in this conversation
+                    if cid and session_key:
                         with bridge._lock:
-                            if (cid, tool_name.lower()) in bridge._session_allowed:
+                            if (cid, session_key) in bridge._session_allowed:
                                 self._send_json(200, {"decision": "allow", "reason": tr("bridge_session_allowed")})
                                 return
 
@@ -317,6 +319,7 @@ class ApprovalBridgeServer(QObject):
                         target=str(data.get("target") or tool_name or tr("bubble_default_target")),
                         detail=str(data.get("detail") or ""),
                         conversation_id=cid,
+                        session_key=session_key,
                     )
                     slot = _PendingSlot(req)
                     with bridge._lock:
@@ -418,8 +421,9 @@ class ApprovalBridgeServer(QObject):
         with self._lock:
             slot = self._pending.get(request_id)
             if slot is not None and decision == "allow_session":
-                if slot.req.conversation_id and slot.req.tool_name:
-                    self._session_allowed.add((slot.req.conversation_id, slot.req.tool_name.lower()))
+                skey = (slot.req.session_key or slot.req.tool_name).strip().lower()
+                if slot.req.conversation_id and skey:
+                    self._session_allowed.add((slot.req.conversation_id, skey))
                 decision = "allow"
         if slot is not None:
             slot.decision = decision

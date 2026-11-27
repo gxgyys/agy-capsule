@@ -15,12 +15,14 @@ usage_ledger.json
 session_recovery.json
 bridge_status.json
 .capsule_root
+.restart_trigger
 logs/
 *.log
 
 # 临时备份与系统垃圾文件
 *.bak
 *.bak_*
+一键推送到GitHub.bat
 .DS_Store
 Thumbs.db
 desktop.ini
