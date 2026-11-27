@@ -1,0 +1,21 @@
+{
+  "command": "node",
+  "args": ["main.mjs"],
+  "restart_policy": "always",
+  "display_name": "AGY Capsule · 灵动胶囊",
+  "description": "极简桌面灵动胶囊控制台：实时同步会话上下文（不含思考 token）、5h/周双窗口额度与速率，支持上下文自动压缩（/compact）与桌面快捷审批。基于 Gengetau/antigravity-pet 深度定制。",
+  "has_web_ui": true,
+  "agent_permissions": {
+    "allows_user_interactions": false
+  },
+  "ui_config": {
+    "display_name": "AGY Capsule",
+    "views": [
+      {
+        "title": "AGY Capsule · 灵动胶囊",
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE"
+      }
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "agy-capsule-session-tracker": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python hooks/track_session.py",
+        "timeout": 5
+      }
+    ]
+  }
+}

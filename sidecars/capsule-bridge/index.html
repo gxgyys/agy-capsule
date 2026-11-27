@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+  <title>AGY Capsule · 灵动胶囊</title>
+  <script src="/preload.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="status-dot" id="capsule-dot" aria-hidden="true"></span>
+        <div>
+          <div class="brand-title-row">
+            <h1 class="brand-title">AGY Capsule</h1>
+            <span class="ver-tag" id="ver-text">v1.0.0</span>
+          </div>
+          <span class="brand-sub" id="capsule-status-text" data-i18n="status_checking">正在检测灵动胶囊状态…</span>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button type="button" class="icon-btn" id="btn-github" aria-label="致敬原作 Gengetau/antigravity-pet" title="致敬开源原作：Gengetau/antigravity-pet">
+          <svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" fill="currentColor">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+          </svg>
+        </button>
+        <button type="button" class="primary-btn" id="btn-launch" data-i18n="btn_launch_init">启动 / 唤醒</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title" data-i18n="card_context">当前会话上下文</h2>
+          <div class="head-badges">
+            <span class="tier-pill" id="tier-badge" hidden>—</span>
+            <span class="source-pill" id="focus-badge">—</span>
+          </div>
+        </div>
+        <div class="conv-title" id="conv-title" data-i18n="waiting_session">等待会话数据…</div>
+        <div class="conv-meta" id="conv-model">当前模型：—</div>
+
+        <div class="meter-block">
+          <div class="meter-row">
+            <span class="meter-label" data-i18n="ctx_label">上下文占用（不含思考 token）</span>
+            <strong class="meter-value" id="ctx-text">—</strong>
+          </div>
+          <div class="progress-track" aria-hidden="true">
+            <div class="progress-fill" id="ctx-bar" style="width:0%"></div>
+          </div>
+        </div>
+
+        <div class="kpi-row">
+          <div class="kpi-cell">
+            <span class="kpi-label" data-i18n="kpi_speed">流式速率</span>
+            <strong class="kpi-val" id="kpi-speed">—</strong>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label" data-i18n="kpi_cache">缓存命中</span>
+            <strong class="kpi-val" id="kpi-cache">—</strong>
+          </div>
+        </div>
+
+        <div class="pool-grid">
+          <div class="pool-box" id="pool-gemini">
+            <div class="pool-head">
+              <span class="pool-name">Gemini</span>
+              <span class="pool-active-tag" id="pool-gemini-tag" data-i18n="pool_active" hidden>当前</span>
+            </div>
+            <div class="pool-line"><span>5h</span><strong id="kpi-gemini-5h">—</strong></div>
+            <div class="pool-line"><span data-i18n="pool_week">周</span><strong id="kpi-gemini-week">—</strong></div>
+          </div>
+          <div class="pool-box" id="pool-other">
+            <div class="pool-head">
+              <span class="pool-name" data-i18n="pool_other_name">其他模型 (Claude/GPT)</span>
+              <span class="pool-active-tag" id="pool-other-tag" data-i18n="pool_active" hidden>当前</span>
+            </div>
+            <div class="pool-line"><span>5h</span><strong id="kpi-other-5h">—</strong></div>
+            <div class="pool-line"><span data-i18n="pool_week">周</span><strong id="kpi-other-week">—</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card session-meta-card">
+        <div class="meta-split-row">
+          <span class="meta-pair"><span class="meta-k" data-i18n="meta_first">首次</span><strong class="meta-v" id="meta-first">—</strong></span>
+          <span class="meta-pair"><span class="meta-k" data-i18n="meta_last">最近</span><strong class="meta-v" id="meta-last">—</strong></span>
+        </div>
+        <div class="meta-divider"></div>
+        <div class="meta-split-row">
+          <span class="meta-pair"><span class="meta-k" data-i18n="meta_msgs">我的消息</span><strong class="meta-v" id="meta-msgs">0</strong></span>
+          <span class="meta-compacted" id="meta-compacted">已压缩 ×0</span>
+        </div>
+      </section>
+
+      <section class="card compact-card">
+        <div class="compact-top">
+          <label class="toggle-switch">
+            <input type="checkbox" id="chk-auto-compact">
+            <span class="toggle-slider" aria-hidden="true"></span>
+            <span class="compact-title" data-i18n="compact_title">上下文超阈值提醒</span>
+          </label>
+          <div class="compact-threshold-wrap">
+            <span class="compact-after" data-i18n="compact_after">达到</span>
+            <div class="compact-input-pill">
+              <input type="number" id="inp-compact-k" class="compact-k-input" min="50" max="500" step="10" value="350" aria-label="Compact alert threshold (K tokens)">
+              <span class="compact-unit">K</span>
+            </div>
+          </div>
+        </div>
+        <div class="compact-actions">
+          <button type="button" class="secondary-btn" id="btn-compact-now" data-i18n="btn_compact_now">立即压缩 (/compact)</button>
+          <span class="compact-hint" id="compact-status-hint" data-i18n="compact_hint">对话空闲且超阈值时桌面气泡提醒</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title" data-i18n="card_settings">灵动胶囊设置</h2>
+        </div>
+
+        <div class="setting-row">
+          <label class="field-label" for="sel-lang" data-i18n="field_lang">语言 / Language</label>
+          <select id="sel-lang" class="select-input">
+            <option value="auto" data-i18n="lang_auto">跟随系统（Auto）</option>
+            <option value="zh">简体中文</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <label class="field-label" for="sel-pinned" data-i18n="field_pinned">监控会话</label>
+          <select id="sel-pinned" class="select-input"></select>
+        </div>
+
+        <div class="setting-row">
+          <label class="field-label" for="sel-pool" data-i18n="field_pool">额度池显示</label>
+          <select id="sel-pool" class="select-input">
+            <option value="auto" data-i18n="pool_opt_auto">自动跟随当前对话（推荐）</option>
+            <option value="gemini" data-i18n="pool_opt_gemini">查看 Gemini 额度</option>
+            <option value="other" data-i18n="pool_opt_other">查看 Claude / GPT 额度</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <label class="field-label" for="sel-scale" data-i18n="field_scale">胶囊尺寸</label>
+          <select id="sel-scale" class="select-input">
+            <option value="0.40" data-i18n="scale_040">超迷你（0.40x）</option>
+            <option value="0.47" data-i18n="scale_047">矢量原寸（0.47x · 推荐）</option>
+            <option value="0.56" data-i18n="scale_056">小巧（0.56x）</option>
+            <option value="0.68" data-i18n="scale_068">标准（0.68x）</option>
+            <option value="0.85" data-i18n="scale_085">大号（0.85x）</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <label class="field-label" for="sel-expand" data-i18n="field_expand">展开方式</label>
+          <select id="sel-expand" class="select-input">
+            <option value="hover" data-i18n="expand_hover">常态单行，悬停向下展开（推荐）</option>
+            <option value="expanded" data-i18n="expand_expanded">始终展开双行</option>
+            <option value="compact" data-i18n="expand_compact">始终收起单行</option>
+          </select>
+        </div>
+
+        <div class="toggle-grid">
+          <label class="switch-label"><input type="checkbox" id="chk-hud-enabled"><span data-i18n="chk_hud_enabled">显示桌面灵动胶囊</span></label>
+          <label class="switch-label"><input type="checkbox" id="chk-hud-locked"><span data-i18n="chk_hud_locked">锁定胶囊坐标（防误拖动）</span></label>
+          <label class="switch-label"><input type="checkbox" id="chk-auto-allow-fg-sandbox"><span data-i18n="chk_auto_allow_fg_sandbox">前台沙箱命令自动放行</span></label>
+          <label class="switch-label"><input type="checkbox" id="chk-auto-launch"><span data-i18n="chk_auto_launch">随插件启动自动拉起灵动胶囊</span></label>
+        </div>
+      </section>
+
+      <section class="card tips-card">
+        <div class="tips-title" data-i18n="tips_title">快捷手势与特性</div>
+        <ul class="tips-list">
+          <li data-i18n-html="tip_1"><strong>单击上部</strong>：上下联动切换「5h / 周倒计时」↔「⚡ 消耗速率 / 上下文 Token」</li>
+          <li data-i18n-html="tip_2"><strong>双击上部</strong>：切回 Antigravity 目标窗口并清除完成高亮</li>
+          <li data-i18n-html="tip_3"><strong>悬停下部</strong>：查看完整遥测；<strong>单击下部</strong>：打开统计详表</li>
+          <li data-i18n-html="tip_4"><strong>桌面审批</strong>：切离反重力窗口或后台并行对话自动弹胶囊审批，前台交还原生审批</li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span id="status-msg" data-i18n="footer_default">致敬原作 Gengetau/antigravity-pet</span>
+      <span id="last-sync">—</span>
+    </footer>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+# Python & 虚拟环境
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+
+# 本地运行态、个人用量记录与隐私配置（绝不提交到仓库）
+config.json
+config.json.bak
+usage_ledger.json
+session_recovery.json
+bridge_status.json
+.capsule_root
+logs/
+*.log
+
+# 临时备份与系统垃圾文件
+*.bak
+*.bak_*
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
