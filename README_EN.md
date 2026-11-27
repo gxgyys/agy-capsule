@@ -1,6 +1,6 @@
 <div align="center">
 
-# AGY Capsule
+# AGY Capsule · 灵动胶囊
 
 **Zero tab-switching. Zero interruption. Zero missed approvals.**
 
