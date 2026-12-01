@@ -1056,8 +1056,9 @@ async function fetchAndCacheConversation(convId, summary) {
     ? `ls:${summary.stepCount || 0}:${summary.lastModifiedTime || ''}:${summary.status || ''}:${tInfo.size}`
     : `disk:${tInfo.mtimeMs}:${tInfo.size}`;
 
+  const isRunningSummary = /RUNNING/i.test(String(summary?.status || ''));
   const hit = convCache.get(convId);
-  if (hit && hit.key === cacheKey) {
+  if (hit && hit.key === cacheKey && !isRunningSummary && !hit.record?.waitingForUser) {
     // Refresh view timestamp even on step cache hit so sidebar clicks are instant.
     const annPb = readAnnotationPbtxt(convId);
     const lsViewMs = parseIsoMs(summary?.annotations?.lastUserViewTime) || 0;

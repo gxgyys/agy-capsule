@@ -240,6 +240,7 @@ class ApprovalBridgeServer(QObject):
 
     approval_requested = Signal(object)  # ApprovalRequest
     approval_cleared = Signal(str)       # request_id
+    handoff_requested = Signal(object)   # dict: {sub_title, target, conversation_id}
     turn_finished = Signal(str)          # message text
     activity_ping = Signal(bool)         # running hint
     restart_requested = Signal()         # self-restart trigger
@@ -338,6 +339,13 @@ class ApprovalBridgeServer(QObject):
                     if not answered:
                         LOGGER.warning("Approval request timed out: id=%s tool=%s", req_id, tool_name)
                         bridge.approval_cleared.emit(req_id)
+                        bridge.handoff_requested.emit(
+                            {
+                                "kind": "timeout",
+                                "target": req.target,
+                                "conversation_id": cid,
+                            }
+                        )
                         self._send_json(200, {"decision": "ask", "reason": tr("bridge_timeout_reason")})
                     else:
                         LOGGER.info("Approval request resolved: id=%s decision=%s", req_id, slot.decision)
@@ -361,6 +369,15 @@ class ApprovalBridgeServer(QObject):
                         msg = str(data.get("message") or "").strip()
                         if msg:
                             bridge.turn_finished.emit(msg)
+                    elif kind == "handoff":
+                        bridge.handoff_requested.emit(
+                            {
+                                "kind": str(data.get("subKind") or "ask_question"),
+                                "sub_title": str(data.get("subTitle") or ""),
+                                "target": str(data.get("target") or ""),
+                                "conversation_id": str(data.get("conversationId") or ""),
+                            }
+                        )
                     elif kind == "restart":
                         bridge.restart_requested.emit()
                     self._send_json(200, {"ok": True})

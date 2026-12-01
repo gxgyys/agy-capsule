@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 AGY Capsule Contributors
+Copyright (c) 2026 gxgyys / AGY Capsule Contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -21,8 +21,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ---
-Attribution Note:
-This project is rebuilt and evolved from Gengetau/antigravity-pet
-(https://github.com/Gengetau/antigravity-pet). Bundled fonts in assets/fonts/
-retain their respective original licenses (SIL Open Font License 1.1 for
-D-DIN-PRO; HarmonyOS Sans License for HarmonyOS Sans).
+Attribution & Third-Party Notices:
+- This project is rebuilt and evolved from Gengetau/antigravity-pet
+  (https://github.com/Gengetau/antigravity-pet). Full credit to the original author.
+- Bundled D-DIN-PRO font files under assets/fonts/ are distributed under the
+  SIL Open Font License 1.1 (https://scripts.sil.org/OFL).
+- Unofficial community plugin; not affiliated with or endorsed by Google.

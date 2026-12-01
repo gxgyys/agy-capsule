@@ -50,7 +50,6 @@ _PBTXT_TITLE = re.compile(r'(?:^|\s)title\s*:\s*"((?:[^"\\]|\\.)*)"')
 _SAFE_INTERNAL_TOOLS = {
     "update_focus",
     "update_steps",
-    "ask_question",
     "send_message",
     "invoke_subagent",
     "define_subagent",
@@ -653,6 +652,40 @@ def evaluate_pre_tool(
     if name_low in _SAFE_INTERNAL_TOOLS:
         return "immediate", {"decision": "allow"}, f"safe_internal({name_low})"
 
+    # Special case: `ask_question` renders a multi-choice card in the chat pane (cannot be answered in 4-pill bubble).
+    # Always allow immediately in 0ms, AND if the user is NOT viewing that chat right now, pop a persistent
+    # one-click handoff bubble on the desktop capsule so the user never misses the question!
+    if name_low == "ask_question":
+        if fg_state is None:
+            in_fg, fg_tag, fg_win_title = _foreground_window_state()
+        elif len(fg_state) == 2:
+            in_fg, fg_tag = fg_state
+            fg_win_title = ""
+        else:
+            in_fg, fg_tag, fg_win_title = fg_state
+        root_cid = _resolve_root_conversation_id(raw_cid, root)
+        viewed_cid, view_src = (
+            viewed_info
+            if viewed_info is not None
+            else _get_current_viewed_conversation_id(root, fg_win_title=fg_win_title if in_fg else "")
+        )
+        if in_fg and root_cid and viewed_cid and root_cid.lower() == viewed_cid.lower():
+            return "immediate", {"decision": "allow"}, f"ask_question_fg_same({root_cid[:8]})"
+        q_text = ""
+        qs = args.get("questions")
+        if isinstance(qs, list) and qs and isinstance(qs[0], dict):
+            q_text = str(qs[0].get("question") or "").strip()
+        return (
+            "handoff_allow",
+            {
+                "kind": "handoff",
+                "subKind": "ask_question",
+                "target": q_text,
+                "conversationId": root_cid or raw_cid,
+            },
+            f"ask_question_bg_handoff(root={root_cid[:8]} fg={fg_tag} src={view_src})",
+        )
+
     # 2. File read/edit/write inside workspace or artifact dir -> ALWAYS 0ms allow
     if name_low in _FILE_TOOL_NAMES:
         target_path = str(
@@ -757,8 +790,13 @@ def main() -> None:
             if action == "immediate":
                 out = data_or_out
                 note = route_note
-                if not route_note.startswith(("inside_workspace_auto_allow", "safe_internal(")):
+                if not route_note.startswith(("inside_workspace_auto_allow", "safe_internal(", "ask_question_fg_same(")):
                     _log_decision(f"tool={data_or_out.get('decision')} | {route_note}")
+            elif action == "handoff_allow":
+                out = {"decision": "allow"}
+                _, err = _post_json("/event", data_or_out, timeout=0.35)
+                note = f"handoff({err}) | {route_note}"
+                _log_decision(f"tool=ask_question target={data_or_out.get('target')!r} | {note}")
             else:
                 _trace("pre_tool_send", mode, {"req": data_or_out, "route": route_note})
                 resp, err = _post_json(

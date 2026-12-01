@@ -19,10 +19,12 @@ bridge_status.json
 logs/
 *.log
 
-# 临时备份与系统垃圾文件
+# 临时备份、非开源字体与系统垃圾文件
 *.bak
 *.bak_*
 一键推送到GitHub.bat
+push_to_github.bat
+assets/fonts/HarmonyOS_Sans_Medium.ttf
 .DS_Store
 Thumbs.db
 desktop.ini

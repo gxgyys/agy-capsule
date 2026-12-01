@@ -352,6 +352,7 @@ class MinimalCapsuleWidget(QWidget):
         self._flash_start: float = 0.0      # >0 during the 0.62s "flash once then stay solid" intro
         self._wait_for_unfocus_first: bool = False
         self._bg_waiting_alert: bool = False
+        self._handoff_hold: bool = False
         self._alert_conversation_id: str = ""
         self._alert_title_hint: str = ""
         self._prev_running_ids: set[str] = set()
@@ -527,6 +528,8 @@ class MinimalCapsuleWidget(QWidget):
     def set_completed(self, completed: bool, *, bg_waiting: bool = False) -> None:
         was_completed = self._completed
         self._completed = bool(completed)
+        if not completed:
+            self._handoff_hold = False
         if self._completed:
             self._bg_waiting_alert = bool(bg_waiting)
             self._lift_host_topmost()
@@ -651,7 +654,7 @@ class MinimalCapsuleWidget(QWidget):
         self._running = bool(snap.any_running)
         in_fg = is_antigravity_in_foreground()
 
-        if self._bg_waiting_alert and not bg_waiting_ids and not bg_unread_ids:
+        if self._bg_waiting_alert and not self._handoff_hold and not bg_waiting_ids and not bg_unread_ids:
             # User switched to / resolved the background conversation's prompt or unread bell
             self.set_completed(False)
 
@@ -1051,6 +1054,10 @@ class ApprovalBubbleWindow(QWidget):
 
         self._request: ApprovalRequest | None = None
         self._info_only: bool = False
+        self._persistent_handoff: bool = False
+        self._handoff_ts: float = 0.0
+        self._notice_cid: str = ""
+        self._notice_title_hint: str = ""
         self._detail_expanded: bool = False
         self._anchor_rect: QRect | None = None
 
@@ -1203,6 +1210,9 @@ class ApprovalBubbleWindow(QWidget):
         self._auto_hide_timer.stop()
         self._request = req
         self._info_only = False
+        self._persistent_handoff = False
+        self._notice_cid = req.conversation_id or ""
+        self._notice_title_hint = ""
         self._detail_expanded = False
         self._anchor_rect = QRect(anchor_rect)
 
@@ -1235,15 +1245,38 @@ class ApprovalBubbleWindow(QWidget):
             self.raise_()
             raise_window_topmost_no_activate(int(self.winId()), ensure_visible=True)
 
-    def show_notice(self, message: str, anchor_rect: QRect, *, duration_ms: int = 4200) -> None:
+    def show_notice(
+        self,
+        message: str,
+        anchor_rect: QRect,
+        *,
+        duration_ms: int = 4200,
+        sub_title: str = "",
+        conversation_id: str = "",
+        title_hint: str = "",
+        persistent: bool = False,
+    ) -> None:
+        # Never overwrite an active 4-pill approval prompt
         if self._request is not None and not self._info_only and self.isVisible():
             return
+        self._auto_hide_timer.stop()
         self._request = None
         self._info_only = True
+        self._persistent_handoff = bool(persistent)
+        self._handoff_ts = time.monotonic() if persistent else 0.0
+        self._notice_cid = (conversation_id or "").strip()
+        self._notice_title_hint = (title_hint or "").strip()
         self._detail_expanded = False
         self._anchor_rect = QRect(anchor_rect)
-        self.bubble_sub.hide()
-        self.bubble_main.setText(message)
+        if sub_title:
+            self.bubble_sub.setText(sub_title)
+            self.bubble_sub.show()
+        else:
+            self.bubble_sub.hide()
+        clean_msg = (message or "").strip()
+        if len(clean_msg) > 46:
+            clean_msg = clean_msg[:45] + "…"
+        self.bubble_main.setText(clean_msg)
         self.detail_panel.hide()
         self.btn_row_widget.hide()
         self.adjustSize()
@@ -1256,7 +1289,12 @@ class ApprovalBubbleWindow(QWidget):
         raise_window_topmost_no_activate(int(self.winId()), ensure_visible=True)
         # Second-pass topmost lift after Windows DWM commits the newly shown translucent layer
         QTimer.singleShot(60, self._reassert_topmost)
-        self._auto_hide_timer.start(duration_ms)
+        if not persistent and duration_ms > 0:
+            self._auto_hide_timer.start(duration_ms)
+
+    def dismiss_handoff_if_active(self) -> None:
+        if self._info_only and self._persistent_handoff:
+            self._hide_info_only()
 
     def clear_approval(self, request_id: str) -> None:
         if not request_id:
@@ -1270,6 +1308,9 @@ class ApprovalBubbleWindow(QWidget):
     def _hide_info_only(self) -> None:
         if self._info_only:
             self._info_only = False
+            self._persistent_handoff = False
+            self._notice_cid = ""
+            self._notice_title_hint = ""
             self.hide()
             self.notice_closed.emit()
 
@@ -1293,9 +1334,12 @@ class ApprovalBubbleWindow(QWidget):
         bring_antigravity_to_front(conversation_id=cid)
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
-        cid = self._request.conversation_id if self._request is not None else ""
-        if cid or self._request is not None:
-            bring_antigravity_to_front(conversation_id=cid)
+        cid = self._request.conversation_id if self._request is not None else self._notice_cid
+        hint = self._notice_title_hint
+        if cid or hint or self._request is not None or self._info_only:
+            bring_antigravity_to_front(conversation_id=cid, title_hint=hint)
+            if self._info_only:
+                self._hide_info_only()
             event.accept()
             return
         super().mouseDoubleClickEvent(event)
@@ -1324,7 +1368,8 @@ class ApprovalBubbleWindow(QWidget):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             if self.bubble_box.geometry().contains(event.position().toPoint()):
-                bring_antigravity_to_front()
+                cid = self._request.conversation_id if self._request is not None else self._notice_cid
+                bring_antigravity_to_front(conversation_id=cid, title_hint=self._notice_title_hint)
                 if self._info_only:
                     self._hide_info_only()
                 return

@@ -135,12 +135,28 @@ STRINGS: dict[str, dict[str, str]] = {
     "demo_target": {"zh": "测试桌面灵动胶囊审批气泡", "en": "AGY Capsule approval bubble preview"},
     "demo_detail": {"zh": "echo AGY Capsule 审批预览测试", "en": "echo AGY Capsule approval preview"},
     "notice_multi_wait": {
-        "zh": "有 {count} 个对话等待你审批（双击直达）",
-        "en": "{count} chats waiting for approval (double-click)",
+        "zh": "有 {count} 个对话等待你审批（点击直达）",
+        "en": "{count} chats waiting for approval (click to open)",
     },
     "notice_bg_wait": {
-        "zh": "后台对话等待你审批（双击直达）",
-        "en": "Background chat waiting for approval (double-click)",
+        "zh": "后台对话等待你确认（点击气泡直达）",
+        "en": "Background chat waiting for you (click to open)",
+    },
+    "notice_native_wait": {
+        "zh": "需要回主窗口确认审批（点击气泡直达）",
+        "en": "Approval waiting in Antigravity (click to open)",
+    },
+    "handoff_ask_question": {
+        "zh": "后台对话等你选择方案（点击气泡直达）",
+        "en": "Choice needed in chat (click to open)",
+    },
+    "handoff_ask_default": {
+        "zh": "请返回对话窗口查看并选择方案",
+        "en": "Open chat to review options",
+    },
+    "handoff_timeout": {
+        "zh": "审批已交回主窗口（点击气泡直达）",
+        "en": "Handed off to main window (click to open)",
     },
     "notice_compact_sent": {"zh": "已发送 /compact 压缩指令", "en": "Sent /compact command"},
     "notice_compact_failed": {"zh": "发送压缩指令失败", "en": "Failed to send /compact"},

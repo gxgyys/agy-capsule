@@ -1348,15 +1348,86 @@ class TelemetryCollector:
             conv_mod_ms=conversation.last_modified_ms,
         )
         quota_key = eff_model_id or self._selected_model or (last_step.model_id if last_step else "")
-        return summarize_conversation(
+
+        # Merge multi-pool quota buckets & step-level `waitingConversationIds` from fresh sidecar cache when available
+        sidecar_quota_windows: list[QuotaWindow] = []
+        sidecar_waiting_ids: set[str] = set()
+        try:
+            pl = self.pet_live_path
+            if pl.is_file() and (time.time() - pl.stat().st_mtime) <= HUD_LIVE_MAX_AGE_SECONDS:
+                pdata = json.loads(pl.read_text(encoding="utf-8"))
+                if isinstance(pdata, dict):
+                    sidecar_quota_windows = parse_quota_buckets(pdata.get("quotaBuckets"))
+                    for wcid in pdata.get("waitingConversationIds") or []:
+                        if isinstance(wcid, str) and wcid:
+                            sidecar_waiting_ids.add(wcid)
+        except Exception:
+            pass
+
+        ls_running_ids: list[str] = []
+        ls_waiting_ids: set[str] = set(sidecar_waiting_ids)
+        ls_unread_ids: list[str] = []
+        now_ms = int(time.time() * 1000)
+        wait_probe_candidates: list[tuple[str, dict[str, Any]]] = []
+        for scid, sdict in summaries:
+            st_str = str(sdict.get("status") or "")
+            is_run = RUNNING_STATUS in st_str
+            if is_run:
+                ls_running_ids.append(scid)
+                wait_probe_candidates.append((scid, sdict))
+            if "WAITING" in st_str.upper() or bool(sdict.get("waitingForUser")):
+                ls_waiting_ids.add(scid)
+            ann = sdict.get("annotations") or {}
+            ls_v = parse_iso_ms(ann.get("lastUserViewTime")) or 0
+            pb_v, _ = self._read_annotation(scid)
+            view_ms = max(ls_v, pb_v)
+            mod_ms = parse_iso_ms(sdict.get("lastModifiedTime")) or 0
+            if mod_ms > view_ms + 3000 and not is_run:
+                ls_unread_ids.append(scid)
+            # Also probe recently modified (<= 5 min) non-running chats in case a native prompt holds IDLE status
+            if not is_run and mod_ms > 0 and (now_ms - mod_ms) <= 300_000 and len(wait_probe_candidates) < 6:
+                wait_probe_candidates.append((scid, sdict))
+
+        # Direct real-time tail-step probe on LS so native WAITING prompts are caught in <1s even without sidebar open
+        for scid, sdict in wait_probe_candidates[:6]:
+            if scid in ls_waiting_ids:
+                continue
+            if self._is_ls_conversation_waiting(scid, sdict):
+                ls_waiting_ids.add(scid)
+
+        snap = summarize_conversation(
             conversation,
             source="ls",
             selected_model_label=eff_model_label or self._selected_label(),
             quota=self._quotas.get(quota_key, (None, None)),
+            quota_windows=sidecar_quota_windows,
             conversations=listing,
             user_tier_name=self._user_tier_name,
             account_id=self._account_id,
         )
+        snap.waiting_for_user = conversation.conversation_id in ls_waiting_ids
+        snap.running_conversation_ids = tuple(ls_running_ids)
+        snap.waiting_conversation_ids = tuple(ls_waiting_ids)
+        snap.unread_conversation_ids = tuple(ls_unread_ids)
+        return snap
+
+    def _is_ls_conversation_waiting(self, cid: str, summary: dict[str, Any]) -> bool:
+        """Fast 5-step tail RPC to detect native `CORTEX_STEP_STATUS_WAITING` directly from LS."""
+        try:
+            step_count = to_int(summary.get("stepCount"))
+            offset = max(0, step_count - 5) if step_count > 0 else 0
+            reply = self.ls.rpc(
+                "GetCascadeTrajectorySteps",
+                {"cascadeId": cid, "stepOffset": offset},
+                timeout=1.5,
+            )
+            raw_steps = reply.get("steps") or []
+            for st in raw_steps[-5:]:
+                if isinstance(st, dict) and "WAITING" in str(st.get("status") or "").upper():
+                    return True
+        except Exception:
+            pass
+        return False
 
     def _title_for(self, cid: str, summary: dict[str, Any] | None = None) -> str:
         cached = self._trajectory_cache.get(cid)

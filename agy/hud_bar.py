@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -13,7 +15,13 @@ from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QMouseEvent
 from PySide6.QtWidgets import QApplication, QMenu, QVBoxLayout, QWidget
 
-from .approval_bridge import ApprovalRequest, bring_antigravity_to_front, raise_window_topmost_no_activate
+from .approval_bridge import (
+    ApprovalRequest,
+    _hwnd_process_info,
+    bring_antigravity_to_front,
+    is_antigravity_in_foreground,
+    raise_window_topmost_no_activate,
+)
 from .i18n import get_language_pref, set_language, tr
 from .minimal_capsule import ApprovalBubbleWindow, MinimalCapsuleWidget
 from .telemetry import LiveSnapshot, format_reset_countdown, format_tokens
@@ -81,6 +89,7 @@ class HudBar(QWidget):
 
         self.approval_bubble = ApprovalBubbleWindow()
         self.approval_bubble.decision_made.connect(self._handle_approval_decision)
+        self.approval_bubble.notice_closed.connect(self._on_notice_closed)
 
         # Single-click (220ms) toggles 5h reset <-> tok/s; double-click brings Antigravity to front
         self._single_click_timer = QTimer(self)
@@ -88,11 +97,15 @@ class HudBar(QWidget):
         self._single_click_timer.setInterval(220)
         self._single_click_timer.timeout.connect(self.minimal_capsule.toggle_top_right_mode)
 
-        # Runs ONLY while an approval bubble is active: keeps bubble & capsule visibly topmost above fullscreen apps
+        # Runs while an approval OR persistent handoff bubble is active: keeps bubble & capsule topmost
         self._approval_keepalive_timer = QTimer(self)
         self._approval_keepalive_timer.setInterval(500)
         self._approval_keepalive_timer.timeout.connect(self._keep_approval_visible)
         self._last_native_wait_count: int = 0
+        self._active_handoff_cid: str = ""
+        self._active_handoff_kind: str = ""
+        self._handoff_dismissed_until: dict[str, float] = {}
+        self._last_bubble_resolved_ts: float = 0.0
 
         self.apply_appearance()
 
@@ -118,12 +131,14 @@ class HudBar(QWidget):
             self.approval_bubble.reposition(self.geometry())
 
     def _keep_approval_visible(self) -> None:
-        if not self._active_approval_id:
+        has_handoff = bool(self.approval_bubble._persistent_handoff and self.approval_bubble.isVisible())
+        if not self._active_approval_id and not has_handoff:
             self._approval_keepalive_timer.stop()
             return
         # Self-heal if an old approval slot somehow outlived its 130s bridge timeout without clearing
         if (
-            self._active_approval_id != "demo-preview"
+            self._active_approval_id
+            and self._active_approval_id != "demo-preview"
             and self._active_approval_ts > 0.0
             and (time.monotonic() - self._active_approval_ts) > 130.0
         ):
@@ -137,7 +152,7 @@ class HudBar(QWidget):
         if not self.isVisible():
             self.show()
         raise_window_topmost_no_activate(int(self.winId()), ensure_visible=True)
-        if not self.approval_bubble.isVisible() and self.approval_bubble._request is not None:
+        if self._active_approval_id and not self.approval_bubble.isVisible() and self.approval_bubble._request is not None:
             self.approval_bubble.reposition(self.geometry())
             self.approval_bubble.show()
         if self.approval_bubble.isVisible():
@@ -179,6 +194,8 @@ class HudBar(QWidget):
         if request_id == self._active_approval_id:
             self._active_approval_id = ""
             self._active_approval_ts = 0.0
+            if request_id != "demo-preview":
+                self._last_bubble_resolved_ts = time.monotonic()
         if self._on_approval_decision is not None:
             self._on_approval_decision(request_id, decision, reason)
         self._show_next_approval()
@@ -212,6 +229,73 @@ class HudBar(QWidget):
             return
         self.minimal_capsule.mark_turn_completed(force=force_highlight)
 
+    def show_handoff_alert(self, payload: dict) -> None:
+        """Show a persistent fallback/handoff bubble so no question or timed-out prompt ever stalls unnoticed."""
+        if not isinstance(payload, dict):
+            return
+        kind = str(payload.get("kind") or "ask_question")
+        cid = str(payload.get("conversation_id") or "").strip()
+        title_map = {c: t for c, t in self._conversations}
+        chat_title = title_map.get(cid, "")
+        target = str(payload.get("target") or "").strip() or chat_title or tr("handoff_ask_default")
+        if kind == "timeout":
+            sub_title = tr("handoff_timeout")
+        elif kind == "native_wait":
+            sub_title = tr("notice_bg_wait")
+        else:
+            sub_title = str(payload.get("sub_title") or "") or tr("handoff_ask_question")
+
+        if not self.isVisible():
+            self.restore_floating_position()
+            self.show()
+        if cid:
+            self.minimal_capsule.set_alert_target(cid, chat_title)
+        self._active_handoff_cid = cid
+        self._active_handoff_kind = kind
+        # Flash & hold highlight until user clicks the bubble or focuses the target chat window
+        self.minimal_capsule._handoff_hold = True
+        self.minimal_capsule.mark_turn_completed(force=True, bg_waiting=True)
+        self.approval_bubble.show_notice(
+            target,
+            self.geometry(),
+            sub_title=sub_title,
+            conversation_id=cid,
+            title_hint=chat_title,
+            persistent=True,
+        )
+        if not self._approval_keepalive_timer.isActive():
+            self._approval_keepalive_timer.start()
+        LOGGER.info("Showing handoff alert bubble: kind=%s cid=%s target=%s", kind, cid[:8], target[:40])
+
+    def _on_notice_closed(self) -> None:
+        if self._active_handoff_cid:
+            # Give a 4.0s grace window after user clicks the handoff bubble to jump to Antigravity
+            self._handoff_dismissed_until[self._active_handoff_cid] = time.monotonic() + 4.0
+        self._active_handoff_cid = ""
+        self._active_handoff_kind = ""
+        if self.minimal_capsule._handoff_hold:
+            self.minimal_capsule.set_completed(False)
+        if not self._active_approval_id:
+            self._approval_keepalive_timer.stop()
+
+    def _is_target_chat_focused_in_foreground(self, target_cid: str, title_hint: str) -> bool:
+        if not is_antigravity_in_foreground():
+            return False
+        if not target_cid and not title_hint:
+            return True
+        try:
+            hwnd = int(ctypes.windll.user32.GetForegroundWindow() or 0)
+            if hwnd:
+                _, _, win_title = _hwnd_process_info(hwnd)
+                head = re.sub(r"\s+", " ", (win_title or "").split(" - ", 1)[0].strip().rstrip(".…")).lower()
+                hint_clean = re.sub(r"\s+", " ", (title_hint or "").strip().rstrip(".…")).lower()
+                if len(head) >= 2 and len(hint_clean) >= 2:
+                    n = min(len(head), len(hint_clean), 16)
+                    return head[:n] == hint_clean[:n] or head.startswith(hint_clean) or hint_clean.startswith(head)
+        except Exception:
+            pass
+        return False
+
     def set_activity_hint(self, running: bool) -> None:
         self.minimal_capsule.set_activity_hint(running)
 
@@ -237,25 +321,79 @@ class HudBar(QWidget):
             self._last_native_wait_count = 0
             self.minimal_capsule.set_detail_tooltip(tr("tip_waiting"))
             return
-        # Surface a clear bubble notice when Antigravity's native in-chat approval prompts are waiting
+        # State-driven persistent fallback bubble: catches EVERY native waiting prompt the user isn't actively viewing
+        # (including away-in-Chrome, background parallel tab, post-bubble engine confirmation, or 2nd queued tool!)
         waiting_ids = set(snap.waiting_conversation_ids)
         if snap.waiting_for_user and snap.conversation_id:
             waiting_ids.add(snap.conversation_id)
-        bg_wait_count = len([cid for cid in waiting_ids if cid != snap.conversation_id])
-        total_wait_count = len(waiting_ids)
-        if (
-            not self._active_approval_id
-            and total_wait_count > 0
-            and total_wait_count > self._last_native_wait_count
-            and (bg_wait_count > 0 or self.minimal_capsule._completed)
-        ):
-            msg = (
-                tr("notice_multi_wait", count=total_wait_count)
-                if total_wait_count > 1
-                else tr("notice_bg_wait")
+        for stale_cid in [c for c in self._handoff_dismissed_until if c not in waiting_ids]:
+            self._handoff_dismissed_until.pop(stale_cid, None)
+
+        title_map = {cid: title for cid, title in (snap.conversations or [])}
+        unseen_waiting_ids = [
+            cid
+            for cid in waiting_ids
+            if not self._is_target_chat_focused_in_foreground(
+                cid, title_map.get(cid, snap.title if cid == snap.conversation_id else "")
             )
-            self.approval_bubble.show_notice(msg, self.geometry(), duration_ms=6500)
-        self._last_native_wait_count = total_wait_count
+        ]
+        now_mono = time.monotonic()
+        ready_for_native_fallback = (now_mono - self._last_bubble_resolved_ts) >= 0.8
+        actionable_unseen = [
+            cid for cid in unseen_waiting_ids if now_mono >= self._handoff_dismissed_until.get(cid, 0.0)
+        ]
+        if not self._active_approval_id:
+            if actionable_unseen and ready_for_native_fallback:
+                target_cid = actionable_unseen[0]
+                chat_title = title_map.get(target_cid, snap.title if target_cid == snap.conversation_id else "")
+                if len(actionable_unseen) > 1:
+                    sub_msg = tr("notice_multi_wait", count=len(actionable_unseen))
+                elif is_antigravity_in_foreground():
+                    sub_msg = tr("notice_bg_wait")
+                else:
+                    sub_msg = tr("notice_native_wait")
+                need_show = (
+                    not self.approval_bubble._persistent_handoff
+                    or not self.approval_bubble.isVisible()
+                    or (self._active_handoff_kind == "native_wait" and self._active_handoff_cid != target_cid)
+                )
+                if need_show:
+                    if not self.isVisible():
+                        self.restore_floating_position()
+                        self.show()
+                    self._active_handoff_cid = target_cid
+                    self._active_handoff_kind = "native_wait"
+                    self.minimal_capsule.set_alert_target(target_cid, chat_title)
+                    self.minimal_capsule._handoff_hold = True
+                    self.minimal_capsule.mark_turn_completed(force=True, bg_waiting=True)
+                    self.approval_bubble.show_notice(
+                        chat_title or sub_msg,
+                        self.geometry(),
+                        sub_title=sub_msg if chat_title else "",
+                        conversation_id=target_cid,
+                        title_hint=chat_title,
+                        persistent=True,
+                    )
+                    if not self._approval_keepalive_timer.isActive():
+                        self._approval_keepalive_timer.start()
+                    LOGGER.info(
+                        "Showing native-wait fallback bubble: cid=%s unseen=%d title=%s",
+                        target_cid[:8],
+                        len(actionable_unseen),
+                        chat_title[:32],
+                    )
+            elif self.approval_bubble._persistent_handoff:
+                ncid = self.approval_bubble._notice_cid or self._active_handoff_cid
+                nhint = self.approval_bubble._notice_title_hint or title_map.get(ncid, "")
+                age = now_mono - self.approval_bubble._handoff_ts
+                focused_now = self._is_target_chat_focused_in_foreground(ncid, nhint)
+                resolved_now = (self._active_handoff_kind == "native_wait") and (ncid not in waiting_ids)
+                if (resolved_now and age > 0.6) or (focused_now and age > 1.2):
+                    self._active_handoff_cid = ""
+                    self._active_handoff_kind = ""
+                    self.approval_bubble.dismiss_handoff_if_active()
+                    self.minimal_capsule.set_completed(False)
+        self._last_native_wait_count = len(waiting_ids)
         self._conversations = snap.conversations
         if snap.conversation_id:
             self._active_conversation_id = snap.conversation_id
