@@ -106,6 +106,7 @@ class HudBar(QWidget):
         self._active_handoff_kind: str = ""
         self._active_handoff_req_id: str = ""
         self._handoff_seen_waiting: bool = False
+        self._wait_clear_since: float = 0.0
         self._pending_handoff_payload: dict | None = None
         self._handoff_debounce_timer = QTimer(self)
         self._handoff_debounce_timer.setSingleShot(True)
@@ -240,8 +241,24 @@ class HudBar(QWidget):
             self.approval_bubble.clear_approval(request_id)
             self._show_next_approval()
 
+    def set_bg_task_active(self, conversation_id: str, active: bool) -> None:
+        self.minimal_capsule.set_bg_task_active(conversation_id, active)
+
     def show_turn_notice(self, message: str, *, force_highlight: bool = False) -> None:
         if not self.isVisible():
+            return
+        if message.startswith("DONE:"):
+            cid = message[5:].strip()
+            title_map = {c: t for c, t in self._conversations}
+            chat_title = title_map.get(cid, "")
+            if cid:
+                self.minimal_capsule.set_alert_target(cid, chat_title)
+            is_bg_chat = (
+                is_antigravity_in_foreground()
+                and bool(cid)
+                and not self._is_target_chat_focused_in_foreground(cid, chat_title)
+            )
+            self.minimal_capsule.mark_turn_completed(force=force_highlight, bg_waiting=is_bg_chat)
             return
         if "压缩" in message or "/compact" in message or "compact" in message.lower():
             self.approval_bubble.show_notice(message, self.geometry())
@@ -407,6 +424,7 @@ class HudBar(QWidget):
                         self.show()
                     self._active_handoff_cid = target_cid
                     self._active_handoff_kind = "native_wait"
+                    self._wait_clear_since = 0.0
                     self.minimal_capsule.set_alert_target(target_cid, chat_title)
                     self.minimal_capsule._handoff_hold = True
                     self.minimal_capsule.mark_turn_completed(force=True, bg_waiting=True)
@@ -433,29 +451,45 @@ class HudBar(QWidget):
                 focused_now = self._is_target_chat_focused_in_foreground(ncid, nhint)
                 if ncid and ncid in waiting_ids:
                     self._handoff_seen_waiting = True
+                    self._wait_clear_since = 0.0
+                else:
+                    if self._wait_clear_since <= 0.0:
+                        self._wait_clear_since = now_mono
+                clear_dur = (now_mono - self._wait_clear_since) if self._wait_clear_since > 0.0 else 0.0
                 resolved_now = (
-                    (self._active_handoff_kind == "native_wait" and ncid not in waiting_ids and age > 0.6)
+                    (self._active_handoff_kind == "native_wait" and clear_dur >= 3.2 and age > 1.0)
                     or (
                         self._active_handoff_kind in {"native_write", "native_cmd"}
                         and self._handoff_seen_waiting
-                        and ncid not in waiting_ids
-                        and age > 0.8
+                        and clear_dur >= 3.2
+                        and age > 1.0
                     )
                     or (
                         self._active_handoff_kind in {"native_write", "native_cmd"}
                         and not self._active_handoff_req_id
-                        and ncid not in waiting_ids
-                        and age > 3.5
+                        and clear_dur >= 3.2
+                        and age > 4.0
                     )
                 )
-                if resolved_now or (focused_now and age > 1.2):
+                if resolved_now or (focused_now and age > 1.0):
                     self._active_handoff_cid = ""
                     self._active_handoff_kind = ""
                     self._active_handoff_req_id = ""
                     self._handoff_seen_waiting = False
+                    self._wait_clear_since = 0.0
                     self.approval_bubble.dismiss_handoff_if_active()
                     self.minimal_capsule.set_completed(False)
         self._last_native_wait_count = len(waiting_ids)
+        if (
+            self.minimal_capsule._completed
+            and self.minimal_capsule._bg_waiting_alert
+            and not self._active_approval_id
+            and not self.approval_bubble._persistent_handoff
+        ):
+            acid = self.minimal_capsule._alert_conversation_id
+            ahint = self.minimal_capsule._alert_title_hint or title_map.get(acid, "")
+            if self._is_target_chat_focused_in_foreground(acid, ahint):
+                self.minimal_capsule.set_completed(False)
         self._conversations = snap.conversations
         if snap.conversation_id:
             self._active_conversation_id = snap.conversation_id

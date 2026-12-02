@@ -1429,15 +1429,30 @@ function emptyConvHud(cid, title, modelState, focusSource) {
   };
 }
 
+let consecutiveLsFailures = 0;
+
 async function updatePetLiveFile() {
   if (tickBusy) return lastPetPayload;
   tickBusy = true;
   try {
+    let trajAlive = true;
     const [modelState, allTrajRes, quotaSummary] = await Promise.all([
       getUserModelState(2_500),
-      lsRpc('GetAllCascadeTrajectories', {}, 4000).catch(() => ({ trajectorySummaries: {} })),
+      lsRpc('GetAllCascadeTrajectories', {}, 4000).catch(() => {
+        trajAlive = false;
+        return { trajectorySummaries: {} };
+      }),
       getQuotaSummary(20_000),
     ]);
+    if (!trajAlive) {
+      consecutiveLsFailures += 1;
+      if (consecutiveLsFailures >= 5) {
+        // Parent Language Server exited or restarted; exit cleanly instead of overwriting capsule_live.json forever.
+        process.exit(0);
+      }
+      return lastPetPayload;
+    }
+    consecutiveLsFailures = 0;
 
     const { labelMap, quotaMap, selectedModelId, userTierName, accountId } = modelState;
     const summaries = allTrajRes?.trajectorySummaries || {};

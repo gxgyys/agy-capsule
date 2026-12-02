@@ -871,14 +871,27 @@ def main() -> None:
                 _, note = _post_json("/event", {"kind": "tool_done", "id": tool_id}, timeout=0.35)
 
         elif mode == "stop":
-            _, note = _post_json(
-                "/event",
-                {
-                    "kind": "turn_stop",
-                    "terminationReason": str(payload.get("terminationReason") or ""),
-                },
-                timeout=0.35,
-            )
+            raw_cid = str(payload.get("conversationId") or payload.get("conversation_id") or "").strip()
+            app_root = _resolve_app_data_dir(payload)
+            ann_dir = app_root / "annotations"
+            is_subagent = bool(raw_cid and ann_dir.is_dir() and not (ann_dir / f"{raw_cid}.pbtxt").is_file())
+            if payload.get("fullyIdle") is False:
+                root_cid = _resolve_root_conversation_id(raw_cid, app_root) if is_subagent else raw_cid
+                _, note = _post_json(
+                    "/event",
+                    {"kind": "bg_task_active", "conversationId": root_cid or raw_cid},
+                    timeout=0.35,
+                )
+            elif not is_subagent:
+                _, note = _post_json(
+                    "/event",
+                    {
+                        "kind": "turn_stop",
+                        "conversationId": raw_cid,
+                        "terminationReason": str(payload.get("terminationReason") or ""),
+                    },
+                    timeout=0.35,
+                )
 
         elif mode == "pre_inv":
             _, note = _post_json("/event", {"kind": "turn_start"}, timeout=0.30)

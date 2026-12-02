@@ -356,9 +356,8 @@ class MinimalCapsuleWidget(QWidget):
         self._alert_conversation_id: str = ""
         self._alert_title_hint: str = ""
         self._prev_running_ids: set[str] = set()
-        self._prev_bg_waiting_ids: set[str] = set()
-        self._prev_bg_unread_ids: set[str] = set()
-        self._unread_initialized: bool = False
+        self._idle_since: dict[str, float] = {}  # cid -> monotonic start of continuous IDLE (anti-flap debounce)
+        self._bg_task_until: dict[str, float] = {}  # cid -> monotonic expiry while background task runs
         self._breath_start: float = time.monotonic()
         self._expand_progress: float = 0.0  # 0.0 = compact, 1.0 = expanded
 
@@ -582,17 +581,30 @@ class MinimalCapsuleWidget(QWidget):
         # Keep the highlighted capsule visibly above fullscreen video players without stealing focus
         self._lift_host_topmost()
 
+    def set_bg_task_active(self, conversation_id: str, active: bool) -> None:
+        cid = (conversation_id or "").strip()
+        if not cid:
+            return
+        if active:
+            self._bg_task_until[cid] = time.monotonic() + 900.0
+            if not self._handoff_hold and (not self._alert_conversation_id or self._alert_conversation_id == cid):
+                self.set_completed(False)
+            if not self._running:
+                self._running = True
+                self._breath_start = time.monotonic()
+        else:
+            self._bg_task_until.pop(cid, None)
+        self._ensure_timer()
+        self.update()
+
     def set_activity_hint(self, running: bool) -> None:
         was = self._running
-        self._running = bool(running)
-        if self._running:
-            # Only clear completion highlight on new activity if user is back in Antigravity
-            if is_antigravity_in_foreground() and not self._bg_waiting_alert:
+        if running:
+            self._running = True
+            if not self._handoff_hold and (is_antigravity_in_foreground() or not self._bg_waiting_alert):
                 self.set_completed(False)
             if not was:
                 self._breath_start = time.monotonic()
-        elif was and not self._running:
-            self.mark_turn_completed(force=False)
         self._ensure_timer()
         self.update()
 
@@ -601,7 +613,6 @@ class MinimalCapsuleWidget(QWidget):
             self._offline = True
             self._running = False
             self._prev_running_ids.clear()
-            self._prev_bg_waiting_ids.clear()
             self._ensure_timer()
             self.update()
             return
@@ -625,65 +636,63 @@ class MinimalCapsuleWidget(QWidget):
         self._ctx_tokens = snap.context_used_tokens
         self._ctx_pct = snap.context_pct
 
-        # Track ALL parallel running conversations, not just the single active tab
-        cur_running_ids = set(snap.running_conversation_ids)
+        # Offline transcript fallback always reports static IDLE; never treat a transient fallback tick
+        # as a RUNNING -> IDLE completion transition!
+        if snap.source == "transcript":
+            self._ensure_timer()
+            self.update()
+            return
+
+        now_mono = time.monotonic()
+        for stale_cid in [c for c, exp in self._bg_task_until.items() if now_mono >= exp]:
+            self._bg_task_until.pop(stale_cid, None)
+
+        # Track ALL parallel running conversations (including chats waiting on background shell tasks/subagents)
+        raw_running_ids = set(snap.running_conversation_ids)
         if snap.running and snap.conversation_id:
-            cur_running_ids.add(snap.conversation_id)
-        finished_ids = self._prev_running_ids - cur_running_ids
+            raw_running_ids.add(snap.conversation_id)
+        raw_running_ids.update(self._bg_task_until.keys())
+
+        # Anti-flap debounce (2.8s): ignore brief inter-step gaps or multi-sidecar ping-pong so capsule NEVER
+        # flashes "completed" in the middle of an ongoing multi-step task!
+        for rcid in raw_running_ids:
+            self._idle_since.pop(rcid, None)
+        finished_ids: set[str] = set()
+        still_debouncing_ids: set[str] = set()
+        for prev_cid in list(self._prev_running_ids):
+            if prev_cid not in raw_running_ids:
+                t0 = self._idle_since.setdefault(prev_cid, now_mono)
+                if (now_mono - t0) >= 2.8:
+                    finished_ids.add(prev_cid)
+                    self._idle_since.pop(prev_cid, None)
+                else:
+                    still_debouncing_ids.add(prev_cid)
+
+        cur_running_ids = raw_running_ids | still_debouncing_ids
         self._prev_running_ids = cur_running_ids
 
-        # Track native approval waits across both active and background parallel conversations
-        all_waiting_ids = set(snap.waiting_conversation_ids)
-        if snap.waiting_for_user and snap.conversation_id:
-            all_waiting_ids.add(snap.conversation_id)
-        bg_waiting_ids = {cid for cid in all_waiting_ids if cid != snap.conversation_id}
-        new_bg_waiting = bg_waiting_ids - self._prev_bg_waiting_ids
-        self._prev_bg_waiting_ids = bg_waiting_ids
-
-        # Track background unread bell badges (lastModifiedTime > lastUserViewTime on another chat)
-        bg_unread_ids = {cid for cid in snap.unread_conversation_ids if cid != snap.conversation_id}
-        if not self._unread_initialized:
-            self._unread_initialized = True
-            self._prev_bg_unread_ids = set(bg_unread_ids)
-            new_bg_unread: set[str] = set()
-        else:
-            new_bg_unread = bg_unread_ids - self._prev_bg_unread_ids
-            self._prev_bg_unread_ids = set(bg_unread_ids)
-
         was_running = self._running
-        self._running = bool(snap.any_running)
+        self._running = bool(cur_running_ids)
         in_fg = is_antigravity_in_foreground()
 
-        if self._bg_waiting_alert and not self._handoff_hold and not bg_waiting_ids and not bg_unread_ids:
-            # User switched to / resolved the background conversation's prompt or unread bell
-            self.set_completed(False)
+        # Clear stale non-handoff completion highlight whenever the highlighted chat (or active chat) resumes running!
+        if self._completed and not self._handoff_hold and not self._waiting:
+            if in_fg:
+                self.set_completed(False)
+            elif self._alert_conversation_id and self._alert_conversation_id in raw_running_ids:
+                self.set_completed(False)
+            elif not self._alert_conversation_id and raw_running_ids:
+                self.set_completed(False)
 
         title_map = {cid: title for cid, title in (snap.conversations or [])}
 
-        if not self._waiting:
-            if new_bg_waiting:
-                # A background parallel tab hit a native approval prompt: flash & hold even if Antigravity is focused!
-                target_cid = next(iter(new_bg_waiting))
-                self.set_alert_target(target_cid, title_map.get(target_cid, ""))
-                self.mark_turn_completed(force=False, bg_waiting=True)
-            elif new_bg_unread:
-                # Another parallel conversation just finished / asked a question (blue bell badge 🔔)
-                target_cid = next(iter(new_bg_unread))
-                self.set_alert_target(target_cid, title_map.get(target_cid, ""))
-                self.mark_turn_completed(force=False, bg_waiting=True)
-            elif all_waiting_ids and not in_fg:
-                # Any conversation waiting for approval while user is away (e.g. watching a movie)
-                target_cid = next(iter(all_waiting_ids))
-                self.set_alert_target(target_cid, title_map.get(target_cid, snap.title))
-                self.mark_turn_completed(force=False, bg_waiting=False)
-            elif finished_ids or (was_running and not self._running):
-                # At least one parallel task just finished -> flash once then hold steady highlight
-                target_cid = next(iter(finished_ids)) if finished_ids else snap.conversation_id
+        if not self._waiting and not self._handoff_hold:
+            if finished_ids:
+                # At least one root conversation stayed continuously IDLE >= 2.8s -> genuinely finished!
+                target_cid = next(iter(finished_ids))
                 self.set_alert_target(target_cid, title_map.get(target_cid, snap.title))
                 self.mark_turn_completed(force=False, bg_waiting=False)
             elif self._running and not was_running:
-                if in_fg and not self._bg_waiting_alert:
-                    self.set_completed(False)
                 self._breath_start = time.monotonic()
 
         self._ensure_timer()

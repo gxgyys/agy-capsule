@@ -65,6 +65,9 @@ class CapsuleController(QObject):
         self.approval_bridge.handoff_requested.connect(
             self.hud_bar.show_handoff_alert, Qt.ConnectionType.QueuedConnection
         )
+        self.approval_bridge.bg_task_changed.connect(
+            self.hud_bar.set_bg_task_active, Qt.ConnectionType.QueuedConnection
+        )
         self.approval_bridge.turn_finished.connect(
             self.hud_bar.show_turn_notice, Qt.ConnectionType.QueuedConnection
         )

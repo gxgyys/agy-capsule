@@ -32,7 +32,7 @@ from typing import Any, Iterable
 from .ledger import UsageLedger, hash_account_id
 
 LS_SERVICE = "exa.language_server_pb.LanguageServerService"
-HUD_LIVE_MAX_AGE_SECONDS = 15.0
+HUD_LIVE_MAX_AGE_SECONDS = 30.0
 PET_METER_MAX_AGE_SECONDS = 90.0
 ACTIVE_HOOK_MAX_AGE_SECONDS = 7200.0
 RUNNING_STATUS = "CASCADE_RUN_STATUS_RUNNING"
@@ -927,6 +927,7 @@ class TelemetryCollector:
         self._transcript_cache: dict[str, tuple[float, ConversationUsage]] = {}
         self._annotation_cache: dict[str, tuple[int, int, str]] = {}
         self._active_session_cache: tuple[int, dict[str, Any] | None] = (-1, None)
+        self._last_healthy_sidecar: dict[str, tuple[float, dict[str, Any]]] = {}
         # Per-conversation dropdown model memory: tracks explicit dropdown clicks per chat
         # without being wiped by Antigravity refreshing last_user_view_time inside the same chat
         self._last_seen_state_sig: tuple[str, int] | None = None
@@ -1621,6 +1622,20 @@ class TelemetryCollector:
             return None
         if not isinstance(payload, dict):
             return None
+
+        # Reject stale overwrites from dead/orphan sidecar processes whose parent LS port already closed ("fetch failed")
+        q_status = str(payload.get("quotaSummaryStatus") or "").strip().lower()
+        is_stale_orphan = any(
+            kw in q_status for kw in ("fetch failed", "econnrefused", "aborted", "timed out", "http 4", "http 5")
+        )
+        if is_stale_orphan:
+            cached_ok = self._last_healthy_sidecar.get(source)
+            if cached_ok is not None and (time.monotonic() - cached_ok[0]) <= 120.0:
+                payload = cached_ok[1]
+            else:
+                return None
+        else:
+            self._last_healthy_sidecar[source] = (time.monotonic(), payload)
 
         raw_convs = [c for c in (payload.get("conversations") or []) if isinstance(c, dict) and c.get("conversationId")]
         active = payload.get("active") if isinstance(payload.get("active"), dict) else None

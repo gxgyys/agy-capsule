@@ -241,6 +241,7 @@ class ApprovalBridgeServer(QObject):
     approval_requested = Signal(object)  # ApprovalRequest
     approval_cleared = Signal(str)       # request_id
     handoff_requested = Signal(object)   # dict: {sub_title, target, conversation_id}
+    bg_task_changed = Signal(str, bool)  # (conversation_id, active)
     turn_finished = Signal(str)          # message text
     activity_ping = Signal(bool)         # running hint
     restart_requested = Signal()         # self-restart trigger
@@ -358,11 +359,18 @@ class ApprovalBridgeServer(QObject):
                         req_id = str(data.get("id") or "")
                         if req_id:
                             bridge.resolve(req_id, "ask", "")
+                    elif kind == "bg_task_active":
+                        cid = str(data.get("conversationId") or "").strip()
+                        if cid:
+                            bridge.bg_task_changed.emit(cid, True)
                     elif kind == "turn_stop":
+                        cid = str(data.get("conversationId") or "").strip()
+                        if cid:
+                            bridge.bg_task_changed.emit(cid, False)
                         bridge.activity_ping.emit(False)
                         reason = str(data.get("terminationReason") or "")
                         if reason not in {"USER_CANCELED"}:
-                            bridge.turn_finished.emit(tr("bridge_turn_done"))
+                            bridge.turn_finished.emit(f"DONE:{cid}" if cid else tr("bridge_turn_done"))
                     elif kind == "turn_start":
                         bridge.activity_ping.emit(True)
                     elif kind == "notice":
