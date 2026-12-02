@@ -7,24 +7,26 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=flat-square)](#安装指南)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square)](#环境要求)
-[![Demo Video](https://img.shields.io/badge/演示视频-2K%2060fps-C6F836?style=flat-square)](./docs/video/agy-capsule-demo-2k60.mp4)
+[![Demo Video](https://img.shields.io/badge/演示视频-2K%2060fps-C6F836?style=flat-square)](#官方演示视频)
 [![License](https://img.shields.io/badge/License-MIT-C6F836?style=flat-square)](./LICENSE)
 
 [English](./README.md) | **简体中文**
 
 <br />
 
-<a href="./docs/video/agy-capsule-demo-2k60.mp4">
-  <img src="./docs/images/zh/01-hero.png" alt="AGY Capsule · 灵动胶囊 封面（点击观看 2K 60fps 演示视频）" width="100%" />
-</a>
-
-> 🎬 **观看官方 2K 60fps 完整宣传演示视频（64s）**：[`docs/video/agy-capsule-demo-2k60.mp4`](./docs/video/agy-capsule-demo-2k60.mp4)（[直链播放 / 下载](https://github.com/gxgyys/agy-capsule/raw/main/docs/video/agy-capsule-demo-2k60.mp4)）
+<img src="./docs/images/zh/01-hero.png" alt="AGY Capsule · 灵动胶囊 封面" width="100%" />
 
 </div>
 
 **AGY Capsule · 灵动胶囊** 是为 Google Antigravity 2.0（AGY）打造的 Windows 原生桌面悬浮监控中枢与一体化侧边栏控制台插件（**非 Google 官方项目**）。
 
 **不修改官方客户端本体与签名**，基于官方 Plugin / Hooks / Sidecar 扩展机制运行，所有状态与遥测数据仅在本机 `127.0.0.1` 读取，绝不上传。专为多任务并行与长任务场景设计，解决频繁 `Alt+Tab` 看进度、后台对话卡审批、后台提问漏答、长对话爆上下文等核心痛点。
+
+## 官方演示视频
+
+https://github.com/user-attachments/assets/ed3e177e-85f5-463f-9431-786d881c39e6
+
+> 如需下载 **真 2K 60fps** 高码率母版（`2560×1440` · `14.1 MB`）：[点击下载 `agy-capsule-demo-2k60.mp4`](https://github.com/gxgyys/agy-capsule/raw/main/docs/video/agy-capsule-demo-2k60.mp4)。
 
 ---
 

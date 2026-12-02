@@ -6,24 +6,26 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=flat-square)](#installation)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square)](#requirements)
-[![Demo Video](https://img.shields.io/badge/Demo-2K%2060fps%20Video-C6F836?style=flat-square)](./docs/video/agy-capsule-demo-2k60.mp4)
+[![Demo Video](https://img.shields.io/badge/Demo-2K%2060fps%20Video-C6F836?style=flat-square)](#demo-video)
 [![License](https://img.shields.io/badge/License-MIT-C6F836?style=flat-square)](./LICENSE)
 
 **English** | [简体中文](./README_ZH.md)
 
 <br />
 
-<a href="./docs/video/agy-capsule-demo-2k60.mp4">
-  <img src="./docs/images/en/01-hero.png" alt="AGY Capsule Hero — Click to watch 2K 60fps Demo Video" width="100%" />
-</a>
-
-> 🎬 **Watch Official 2K 60fps Demo Video (64s)**: [`docs/video/agy-capsule-demo-2k60.mp4`](./docs/video/agy-capsule-demo-2k60.mp4) ([Direct Download / Raw](https://github.com/gxgyys/agy-capsule/raw/main/docs/video/agy-capsule-demo-2k60.mp4))
+<img src="./docs/images/en/01-hero.png" alt="AGY Capsule Hero" width="100%" />
 
 </div>
 
 **AGY Capsule** is a native Windows floating telemetry hub & integrated sidebar console plugin for Google Antigravity 2.0 (AGY) (**unofficial community project, not affiliated with Google**).
 
 It **never modifies official client binaries or signatures**—running strictly through official Plugin / Hooks / Sidecar mechanisms with all telemetry read locally on `127.0.0.1` and never uploaded. Built to solve real multitasking pain points: frequent `Alt+Tab` checking, background chats hanging on approvals or questions, and context overflow.
+
+## Demo Video
+
+https://github.com/user-attachments/assets/ed3e177e-85f5-463f-9431-786d881c39e6
+
+> Prefer the uncompressed **2K 60fps** master (`2560×1440`, 14.1 MB)? [Download `agy-capsule-demo-2k60.mp4`](https://github.com/gxgyys/agy-capsule/raw/main/docs/video/agy-capsule-demo-2k60.mp4).
 
 ---
 
