@@ -7,7 +7,7 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=flat-square)](#安装指南)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square)](#环境要求)
-[![Demo Video](https://img.shields.io/badge/演示视频-2K%2060fps-C6F836?style=flat-square)](#官方演示视频)
+[![Demo Video](https://img.shields.io/badge/演示视频-2K%2060fps-C6F836?style=flat-square)](#演示视频)
 [![License](https://img.shields.io/badge/License-MIT-C6F836?style=flat-square)](./LICENSE)
 
 [English](./README.md) | **简体中文**
@@ -22,7 +22,7 @@
 
 **不修改官方客户端本体与签名**，基于官方 Plugin / Hooks / Sidecar 扩展机制运行，所有状态与遥测数据仅在本机 `127.0.0.1` 读取，绝不上传。专为多任务并行与长任务场景设计，解决频繁 `Alt+Tab` 看进度、后台对话卡审批、后台提问漏答、长对话爆上下文等核心痛点。
 
-## 官方演示视频
+## 演示视频
 
 https://github.com/user-attachments/assets/9ce38ee7-2526-442f-9cf9-6c4c4b16892b
 
