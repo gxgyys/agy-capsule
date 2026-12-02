@@ -23,9 +23,7 @@ It **never modifies official client binaries or signatures**—running strictly 
 
 ## Demo Video
 
-https://github.com/user-attachments/assets/ed3e177e-85f5-463f-9431-786d881c39e6
-
-> Prefer the uncompressed **2K 60fps** master (`2560×1440`, 14.1 MB)? [Download `agy-capsule-demo-2k60.mp4`](https://github.com/gxgyys/agy-capsule/raw/main/docs/video/agy-capsule-demo-2k60.mp4).
+https://github.com/user-attachments/assets/9ce38ee7-2526-442f-9cf9-6c4c4b16892b
 
 ---
 
