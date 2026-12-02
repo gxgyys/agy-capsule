@@ -372,6 +372,7 @@ class ApprovalBridgeServer(QObject):
                     elif kind == "handoff":
                         bridge.handoff_requested.emit(
                             {
+                                "id": str(data.get("id") or ""),
                                 "kind": str(data.get("subKind") or "ask_question"),
                                 "sub_title": str(data.get("subTitle") or ""),
                                 "target": str(data.get("target") or ""),

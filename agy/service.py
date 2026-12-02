@@ -30,6 +30,7 @@ class TelemetryService(QObject):
         self._report_requested = False
         self._thread: threading.Thread | None = None
         self.last_snapshot = None
+        self._last_source = ""
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
@@ -60,6 +61,10 @@ class TelemetryService(QObject):
         while not self._stop.is_set():
             try:
                 snapshot = self.collector.live_snapshot(self.pinned_conversation)
+                src = snapshot.source if snapshot is not None else "none"
+                if src != self._last_source:
+                    self._last_source = src
+                    LOGGER.info("Telemetry live source active: %s", src)
                 self.last_snapshot = snapshot
                 self.live_updated.emit(snapshot)
                 if self._report_requested:

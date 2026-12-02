@@ -6,13 +6,18 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=flat-square)](#installation)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square)](#requirements)
+[![Demo Video](https://img.shields.io/badge/Demo-2K%2060fps%20Video-C6F836?style=flat-square)](./docs/video/agy-capsule-demo-2k60.mp4)
 [![License](https://img.shields.io/badge/License-MIT-C6F836?style=flat-square)](./LICENSE)
 
 **English** | [简体中文](./README_ZH.md)
 
 <br />
 
-<img src="./docs/images/en/01-hero.png" alt="AGY Capsule Hero" width="100%" />
+<a href="./docs/video/agy-capsule-demo-2k60.mp4">
+  <img src="./docs/images/en/01-hero.png" alt="AGY Capsule Hero — Click to watch 2K 60fps Demo Video" width="100%" />
+</a>
+
+> 🎬 **Watch Official 2K 60fps Demo Video (64s)**: [`docs/video/agy-capsule-demo-2k60.mp4`](./docs/video/agy-capsule-demo-2k60.mp4) ([Direct Download / Raw](https://github.com/gxgyys/agy-capsule/raw/main/docs/video/agy-capsule-demo-2k60.mp4))
 
 </div>
 
@@ -33,18 +38,19 @@ It **never modifies official client binaries or signatures**—running strictly 
 
 - **Background Parallel Approval Bubbles & Inline Redirect**
   - Connects via local loopback (bypassing system proxies/VPNs) for near-instant approval popups clearly labeled with the parallel-chat tag and command summary;
-  - Auto-allows in-workspace file I/O, remembers `Allow in Chat` per `(conversation + tool)`, and queues multiple requests cleanly;
+  - Auto-allows safe in-workspace file I/O & sandbox commands, remembers `Allow in Chat` per `(conversation + tool)`, and queues multiple requests cleanly;
+  - For engine-gated operations (outside-workspace file writes or `BypassSandbox` elevated commands), hands off in `0ms` with a `120ms`-debounced one-click handoff bubble—avoiding duplicate confirmations while never blinking on cached "Always Allow" rules;
   - Click `···` to inspect the full command and type a new instruction + press **Enter** to deny with reason and redirect the agent;
-  - **Automatically falls back to native approval after 45s** with a persistent one-click handoff bubble so tasks never stall silently.
+  - **Automatically falls back to native approval after 115s** with a persistent one-click handoff bubble so tasks never stall silently.
 
 - **Non-Intrusive Fullscreen Alerts & Background Question Handoff**
   - Never steals focus or exits fullscreen. When any parallel task finishes—or a background chat pauses on native approval—the capsule surfaces above fullscreen windows via Win32 `SWP_NOACTIVATE` with a `0.62s` flash-dip-lock pulse into a solid highlight (color follows 5h quota);
   - When a background chat triggers a multi-choice prompt (`ask_question`), the hook allows it in 0ms and pops a **persistent desktop handoff bubble**—click once to jump straight to that chat;
   - **Double-click the capsule to jump straight to the exact conversation** that triggered the alert; manually switching back to Antigravity clears it automatically.
 
-- **Dual-Pool Auto-Follow & Idle Auto-Compact**
+- **Dual-Pool Auto-Follow & Idle Context Threshold Alert**
   - Follows `Gemini` vs. `Claude/GPT` quota pools within **1–2 seconds** when switching models;
-  - Automatically sends `/compact` **only when idle and above threshold** (default `350K`, configurable `50–500K`) without interrupting active runs.
+  - Alerts once on the desktop **only when idle and above your token threshold** (default `350K`, configurable `50–500K`) without interrupting active runs, plus one-click manual `/compact` from the sidebar, context menu, or tray.
 
 - **Customizable & Bilingual UI (EN / 简体中文)**
   - Right-click or use the sidebar for 5 scale presets (default `0.47x`), 3 expand modes (Hover / Always Open / Always Collapsed), position lock, manual quota pool lock, target session pinning, and alert previews;

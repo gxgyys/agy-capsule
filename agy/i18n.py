@@ -158,6 +158,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "zh": "审批已交回主窗口（点击气泡直达）",
         "en": "Handed off to main window (click to open)",
     },
+    "handoff_native_write": {
+        "zh": "写工作区外文件需回主窗口确认（点击直达）",
+        "en": "Outside-workspace write needs main window (click)",
+    },
+    "handoff_native_cmd": {
+        "zh": "提权命令需回主窗口确认（点击直达）",
+        "en": "Elevated command needs main window (click)",
+    },
     "notice_compact_sent": {"zh": "已发送 /compact 压缩指令", "en": "Sent /compact command"},
     "notice_compact_failed": {"zh": "发送压缩指令失败", "en": "Failed to send /compact"},
 

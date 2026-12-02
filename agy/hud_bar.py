@@ -104,6 +104,13 @@ class HudBar(QWidget):
         self._last_native_wait_count: int = 0
         self._active_handoff_cid: str = ""
         self._active_handoff_kind: str = ""
+        self._active_handoff_req_id: str = ""
+        self._handoff_seen_waiting: bool = False
+        self._pending_handoff_payload: dict | None = None
+        self._handoff_debounce_timer = QTimer(self)
+        self._handoff_debounce_timer.setSingleShot(True)
+        self._handoff_debounce_timer.setInterval(120)
+        self._handoff_debounce_timer.timeout.connect(self._commit_pending_handoff)
         self._handoff_dismissed_until: dict[str, float] = {}
         self._last_bubble_resolved_ts: float = 0.0
 
@@ -214,6 +221,18 @@ class HudBar(QWidget):
     def clear_approval_request(self, request_id: str) -> None:
         if not request_id:
             return
+        if (
+            self._pending_handoff_payload is not None
+            and str(self._pending_handoff_payload.get("id") or "") == request_id
+        ):
+            self._handoff_debounce_timer.stop()
+            self._pending_handoff_payload = None
+        if request_id == self._active_handoff_req_id:
+            self._active_handoff_req_id = ""
+            self._active_handoff_cid = ""
+            self._active_handoff_kind = ""
+            self.approval_bubble.dismiss_handoff_if_active()
+            self.minimal_capsule.set_completed(False)
         self._approval_queue = [q for q in self._approval_queue if q.request_id != request_id]
         if request_id == self._active_approval_id:
             self._active_approval_id = ""
@@ -230,10 +249,28 @@ class HudBar(QWidget):
         self.minimal_capsule.mark_turn_completed(force=force_highlight)
 
     def show_handoff_alert(self, payload: dict) -> None:
-        """Show a persistent fallback/handoff bubble so no question or timed-out prompt ever stalls unnoticed."""
+        """Show a persistent fallback/handoff bubble so no question or native-gated prompt ever stalls unnoticed."""
         if not isinstance(payload, dict):
             return
         kind = str(payload.get("kind") or "ask_question")
+        req_id = str(payload.get("id") or "").strip()
+        # Debounce native_write / native_cmd by 120ms so tools already in Antigravity's "Always Allow" cache
+        # finish & fire PostToolUse (`tool_done`) without even blinking a bubble!
+        if kind in {"native_write", "native_cmd"} and req_id:
+            self._pending_handoff_payload = dict(payload)
+            self._handoff_debounce_timer.start()
+            return
+        self._present_handoff_alert(payload)
+
+    def _commit_pending_handoff(self) -> None:
+        payload = self._pending_handoff_payload
+        self._pending_handoff_payload = None
+        if isinstance(payload, dict):
+            self._present_handoff_alert(payload)
+
+    def _present_handoff_alert(self, payload: dict) -> None:
+        kind = str(payload.get("kind") or "ask_question")
+        req_id = str(payload.get("id") or "").strip()
         cid = str(payload.get("conversation_id") or "").strip()
         title_map = {c: t for c, t in self._conversations}
         chat_title = title_map.get(cid, "")
@@ -242,6 +279,10 @@ class HudBar(QWidget):
             sub_title = tr("handoff_timeout")
         elif kind == "native_wait":
             sub_title = tr("notice_bg_wait")
+        elif kind == "native_write":
+            sub_title = str(payload.get("sub_title") or "") or tr("handoff_native_write")
+        elif kind == "native_cmd":
+            sub_title = str(payload.get("sub_title") or "") or tr("handoff_native_cmd")
         else:
             sub_title = str(payload.get("sub_title") or "") or tr("handoff_ask_question")
 
@@ -252,6 +293,8 @@ class HudBar(QWidget):
             self.minimal_capsule.set_alert_target(cid, chat_title)
         self._active_handoff_cid = cid
         self._active_handoff_kind = kind
+        self._active_handoff_req_id = req_id
+        self._handoff_seen_waiting = False
         # Flash & hold highlight until user clicks the bubble or focuses the target chat window
         self.minimal_capsule._handoff_hold = True
         self.minimal_capsule.mark_turn_completed(force=True, bg_waiting=True)
@@ -273,6 +316,7 @@ class HudBar(QWidget):
             self._handoff_dismissed_until[self._active_handoff_cid] = time.monotonic() + 4.0
         self._active_handoff_cid = ""
         self._active_handoff_kind = ""
+        self._active_handoff_req_id = ""
         if self.minimal_capsule._handoff_hold:
             self.minimal_capsule.set_completed(False)
         if not self._active_approval_id:
@@ -387,10 +431,28 @@ class HudBar(QWidget):
                 nhint = self.approval_bubble._notice_title_hint or title_map.get(ncid, "")
                 age = now_mono - self.approval_bubble._handoff_ts
                 focused_now = self._is_target_chat_focused_in_foreground(ncid, nhint)
-                resolved_now = (self._active_handoff_kind == "native_wait") and (ncid not in waiting_ids)
-                if (resolved_now and age > 0.6) or (focused_now and age > 1.2):
+                if ncid and ncid in waiting_ids:
+                    self._handoff_seen_waiting = True
+                resolved_now = (
+                    (self._active_handoff_kind == "native_wait" and ncid not in waiting_ids and age > 0.6)
+                    or (
+                        self._active_handoff_kind in {"native_write", "native_cmd"}
+                        and self._handoff_seen_waiting
+                        and ncid not in waiting_ids
+                        and age > 0.8
+                    )
+                    or (
+                        self._active_handoff_kind in {"native_write", "native_cmd"}
+                        and not self._active_handoff_req_id
+                        and ncid not in waiting_ids
+                        and age > 3.5
+                    )
+                )
+                if resolved_now or (focused_now and age > 1.2):
                     self._active_handoff_cid = ""
                     self._active_handoff_kind = ""
+                    self._active_handoff_req_id = ""
+                    self._handoff_seen_waiting = False
                     self.approval_bubble.dismiss_handoff_if_active()
                     self.minimal_capsule.set_completed(False)
         self._last_native_wait_count = len(waiting_ids)

@@ -80,6 +80,14 @@ _FILE_TOOL_NAMES = {
     "multi_replace_file_content",
 }
 
+_NATIVE_GATED_WRITE_TOOLS = {
+    "edit_file",
+    "write_file",
+    "write_to_file",
+    "replace_file_content",
+    "multi_replace_file_content",
+}
+
 
 def _decode_pbtxt_string(raw: str) -> str:
     buf = bytearray()
@@ -539,7 +547,13 @@ def _norm_win_path(p: str) -> str:
         return os.path.normcase(os.path.abspath(p))
 
 
-def _is_path_inside_workspace(target_path: str, payload: dict) -> bool:
+def _is_path_inside_workspace(
+    target_path: str,
+    payload: dict,
+    *,
+    for_write: bool = False,
+    args: dict | None = None,
+) -> bool:
     if not target_path:
         return True
     target_norm = _norm_win_path(target_path)
@@ -547,10 +561,21 @@ def _is_path_inside_workspace(target_path: str, payload: dict) -> bool:
     ws = payload.get("workspacePaths") or payload.get("workspace_paths") or []
     if isinstance(ws, list):
         roots.extend(str(item) for item in ws if item)
-    for k in ("cwd", "artifactDirectoryPath", "artifact_directory_path"):
-        val = payload.get(k)
-        if isinstance(val, str) and val.strip():
-            roots.append(val.strip())
+    if not for_write:
+        for k in ("cwd", "artifactDirectoryPath", "artifact_directory_path"):
+            val = payload.get(k)
+            if isinstance(val, str) and val.strip():
+                roots.append(val.strip())
+    else:
+        # Antigravity only auto-allows writes inside artifactDirectoryPath when ArtifactMetadata is set
+        # and NOT inside `scratch/` (non-artifact scratch scripts always trigger a native prompt!).
+        has_artifact_meta = bool((args or {}).get("ArtifactMetadata") or (args or {}).get("artifactMetadata"))
+        norm_parts = {part.lower() for part in Path(target_norm).parts}
+        if has_artifact_meta and "scratch" not in norm_parts:
+            for k in ("artifactDirectoryPath", "artifact_directory_path"):
+                val = payload.get(k)
+                if isinstance(val, str) and val.strip():
+                    roots.append(val.strip())
     for root in roots:
         root_norm = _norm_win_path(root)
         try:
@@ -686,12 +711,13 @@ def evaluate_pre_tool(
             f"ask_question_bg_handoff(root={root_cid[:8]} fg={fg_tag} src={view_src})",
         )
 
-    # 2. File read/edit/write inside workspace or artifact dir -> ALWAYS 0ms allow
+    # 2. File read/edit/write inside workspace (or genuine Artifact) -> ALWAYS 0ms allow
     if name_low in _FILE_TOOL_NAMES:
         target_path = str(
             args.get("Path") or args.get("TargetFile") or args.get("AbsolutePath") or args.get("path") or ""
         ).strip()
-        if _is_path_inside_workspace(target_path, payload):
+        is_write = name_low in _NATIVE_GATED_WRITE_TOOLS
+        if _is_path_inside_workspace(target_path, payload, for_write=is_write, args=args):
             return "immediate", {"decision": "allow"}, "inside_workspace_auto_allow"
 
     # 3. Standard sandboxed commands (`BypassSandbox == False`) -> 0ms allow in BOTH foreground & background
@@ -746,6 +772,29 @@ def evaluate_pre_tool(
     if is_bg_conv:
         title = f"Background chat · {title}" if lang == "en" else f"后台并行对话 · {title}"
 
+    reason_tag = (
+        f"bg_parallel(root={root_cid[:8]} raw={raw_cid[:8]} viewed={viewed_cid[:12]} src={view_src})"
+        if is_bg_conv
+        else f"away_from_agy(fg={fg_tag} root={root_cid[:8]} raw={raw_cid[:8]})"
+    )
+
+    # Outside-workspace/scratch file writes AND elevated BypassSandbox commands always trigger Antigravity's
+    # built-in engine confirmation even after PreToolUse returns "allow". Hand off in 0ms + pop a persistent
+    # click-to-jump bubble (cancelled automatically via PostToolUse if already in "Always Allow" cache).
+    if name_low in _NATIVE_GATED_WRITE_TOOLS or (is_cmd and bypass):
+        sub_kind = "native_write" if name_low in _NATIVE_GATED_WRITE_TOOLS else "native_cmd"
+        return (
+            "handoff_ask",
+            {
+                "id": tool_id,
+                "kind": "handoff",
+                "subKind": sub_kind,
+                "target": target,
+                "conversationId": root_cid or raw_cid,
+            },
+            f"{sub_kind}_handoff | {reason_tag}",
+        )
+
     req_body = {
         "id": tool_id,
         "toolName": tool_name,
@@ -756,11 +805,6 @@ def evaluate_pre_tool(
         "sessionKey": session_key,
         "timeout": APPROVAL_TIMEOUT_SEC,
     }
-    reason_tag = (
-        f"bg_parallel(root={root_cid[:8]} raw={raw_cid[:8]} viewed={viewed_cid[:12]} src={view_src})"
-        if is_bg_conv
-        else f"away_from_agy(fg={fg_tag} root={root_cid[:8]} raw={raw_cid[:8]})"
-    )
     return "bubble", req_body, reason_tag
 
 
@@ -797,6 +841,13 @@ def main() -> None:
                 _, err = _post_json("/event", data_or_out, timeout=0.35)
                 note = f"handoff({err}) | {route_note}"
                 _log_decision(f"tool=ask_question target={data_or_out.get('target')!r} | {note}")
+            elif action == "handoff_ask":
+                out = {"decision": "ask"}
+                _, err = _post_json("/event", data_or_out, timeout=0.35)
+                note = f"handoff_ask({err}) | {route_note}"
+                _log_decision(
+                    f"tool={data_or_out.get('subKind')} target={data_or_out.get('target')!r} | {note}"
+                )
             else:
                 _trace("pre_tool_send", mode, {"req": data_or_out, "route": route_note})
                 resp, err = _post_json(

@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -789,6 +790,7 @@ def build_model_rows(conversations: Iterable[ConversationUsage]) -> list[ModelRo
 class LsEndpoint:
     port: int
     csrf_token: str = field(repr=False)
+    scheme: str = "http"
 
 
 def _csrf_from_cmdline(cmdline: list[str]) -> str | None:
@@ -820,45 +822,57 @@ class LanguageServerClient:
     @staticmethod
     def _post(endpoint: LsEndpoint, method: str, body: dict[str, Any], timeout: float) -> dict[str, Any]:
         request = urllib.request.Request(
-            f"http://127.0.0.1:{endpoint.port}/{LS_SERVICE}/{method}",
+            f"{endpoint.scheme}://127.0.0.1:{endpoint.port}/{LS_SERVICE}/{method}",
             data=json.dumps(body).encode("utf-8"),
             headers={"Content-Type": "application/json", "x-codeium-csrf-token": endpoint.csrf_token},
             method="POST",
         )
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        ctx = ssl._create_unverified_context() if endpoint.scheme == "https" else None
+        with urllib.request.urlopen(request, timeout=timeout, context=ctx) as response:
             return json.loads(response.read().decode("utf-8"))
 
     def discover(self) -> LsEndpoint | None:
         now = time.monotonic()
         if now < self._next_discovery_at:
             return None
-        self._next_discovery_at = now + 10.0
+        self._next_discovery_at = now + 8.0
         try:
             import psutil
         except ImportError:
             return None
-        for proc in psutil.process_iter(["name", "cmdline"]):
+        pid_ports: dict[int, set[int]] = {}
+        try:
+            for conn in psutil.net_connections(kind="tcp"):
+                if conn.status == psutil.CONN_LISTEN and conn.pid and conn.laddr:
+                    pid_ports.setdefault(int(conn.pid), set()).add(int(conn.laddr.port))
+        except Exception:
+            pass
+        for proc in psutil.process_iter(["pid", "name", "cmdline"]):
             try:
                 if "language_server" not in (proc.info.get("name") or "").lower():
                     continue
                 token = _csrf_from_cmdline(proc.info.get("cmdline") or [])
                 if not token:
                     continue
-                ports = sorted(
-                    {c.laddr.port for c in proc.net_connections(kind="tcp") if c.status == psutil.CONN_LISTEN}
-                )
+                ports_set = set(pid_ports.get(int(proc.info.get("pid") or 0), set()))
+                if not ports_set:
+                    ports_set = {
+                        c.laddr.port for c in proc.net_connections(kind="tcp") if c.status == psutil.CONN_LISTEN
+                    }
+                ports = sorted(ports_set)
             except (psutil.Error, OSError):
                 continue
             for port in ports:
-                candidate = LsEndpoint(port, token)
-                try:
-                    reply = self._post(candidate, "GetUserStatus", {}, 1.5)
-                except (OSError, ValueError, urllib.error.URLError):
-                    continue
-                if isinstance(reply, dict) and "userStatus" in reply:
-                    self.endpoint = candidate
-                    self._next_discovery_at = 0.0
-                    return candidate
+                for scheme in ("http", "https"):
+                    candidate = LsEndpoint(port, token, scheme)
+                    try:
+                        reply = self._post(candidate, "GetUserStatus", {}, 1.2)
+                    except (OSError, ValueError, urllib.error.URLError):
+                        continue
+                    if isinstance(reply, dict) and "userStatus" in reply:
+                        self.endpoint = candidate
+                        self._next_discovery_at = 0.0
+                        return candidate
         return None
 
 

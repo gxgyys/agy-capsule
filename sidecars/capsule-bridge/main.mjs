@@ -1050,6 +1050,26 @@ function parseTranscriptFallback(convId, transcriptInfo) {
 
 const convCache = new Map();
 
+async function probeTailStepWaiting(convId, summary) {
+  try {
+    const stepCount = Number(summary?.stepCount || 0);
+    const stepOffset = stepCount > 6 ? stepCount - 6 : 0;
+    const res = await lsRpc('GetCascadeTrajectorySteps', { cascadeId: convId, stepOffset }, 2500);
+    if (Array.isArray(res?.steps)) {
+      return res.steps.slice(-6).some((st) => /WAITING/i.test(String(st?.status || '')));
+    }
+  } catch {
+    // Fall through to full trajectory probe if incremental steps RPC is unavailable.
+  }
+  try {
+    const res = await lsRpc('GetCascadeTrajectory', { cascadeId: convId }, 6000);
+    const stepsRaw = Array.isArray(res?.trajectory?.steps) ? res.trajectory.steps : [];
+    return stepsRaw.slice(-6).some((st) => /WAITING/i.test(String(st?.status || '')));
+  } catch {
+    return null;
+  }
+}
+
 async function fetchAndCacheConversation(convId, summary) {
   const tInfo = readTranscriptTitleAndStat(convId);
   const cacheKey = summary
@@ -1058,13 +1078,20 @@ async function fetchAndCacheConversation(convId, summary) {
 
   const isRunningSummary = /RUNNING/i.test(String(summary?.status || ''));
   const hit = convCache.get(convId);
-  if (hit && hit.key === cacheKey && !isRunningSummary && !hit.record?.waitingForUser) {
+  if (hit && hit.key === cacheKey) {
     // Refresh view timestamp even on step cache hit so sidebar clicks are instant.
     const annPb = readAnnotationPbtxt(convId);
     const lsViewMs = parseIsoMs(summary?.annotations?.lastUserViewTime) || 0;
     hit.record.lastUserViewMs = Math.max(lsViewMs, annPb.viewMs);
     if (summary?.annotations?.lastUserViewTime) {
       hit.record.lastUserViewTime = summary.annotations.lastUserViewTime;
+    }
+    const recentlyActive = Date.now() - (hit.record?.lastModifiedMs || 0) <= 180_000;
+    if (isRunningSummary || hit.record?.waitingForUser || recentlyActive) {
+      const liveWait = await probeTailStepWaiting(convId, summary);
+      if (liveWait !== null) {
+        hit.record.waitingForUser = liveWait;
+      }
     }
     return hit.record;
   }
@@ -1750,7 +1777,7 @@ async function updatePetMeterFile(summaries, modelState) {
 }
 
 updatePetLiveFile();
-setInterval(updatePetLiveFile, 2000).unref();
+setInterval(updatePetLiveFile, 1200).unref();
 
 // ---------------------------------------------------------------------------
 // Web UI & API Routes
